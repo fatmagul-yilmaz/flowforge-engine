@@ -3,6 +3,7 @@ package com.flowforge.flowforge_engine.service.impl;
 import com.flowforge.flowforge_engine.config.KafkaConfig;
 import com.flowforge.flowforge_engine.model.OutboxEvent;
 import com.flowforge.flowforge_engine.repository.OutboxRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -19,8 +20,9 @@ public class OutboxPublisherService {
 
     private final OutboxRepository outboxRepository;
     private final KafkaTemplate<String, String> kafkaTemplate;
+    private final ObjectMapper objectMapper; // Jackson ObjectMapper eklendi
 
-    @Scheduled(fixedDelay = 5000) // Her 5 saniyede bir çalışır
+    @Scheduled(fixedDelay = 5000)
     @Transactional
     public void publishOutboxEvents() {
         List<OutboxEvent> unprocessedEvents = outboxRepository.findByProcessedFalse();
@@ -33,8 +35,11 @@ public class OutboxPublisherService {
 
         for (OutboxEvent event : unprocessedEvents) {
             try {
-                // Outbox kaydını Kafka Topic'ine fırlatıyoruz
-                kafkaTemplate.send(KafkaConfig.FLOWFORGE_EVENTS_TOPIC, event.getAggregateId(), event.getPayload())
+                // eventId ve payload'u içeren bütünsel JSON mesajını oluşturuyoruz
+                String kafkaMessagePayload = objectMapper.writeValueAsString(event);
+
+                // Kafka Topic'ine hazır JSON'ı gönderiyoruz
+                kafkaTemplate.send(KafkaConfig.FLOWFORGE_EVENTS_TOPIC, event.getAggregateId(), kafkaMessagePayload)
                         .whenComplete((result, ex) -> {
                             if (ex == null) {
                                 log.info("OutboxPublisher: Event successfully sent to Kafka. EventID: {}, Partition: {}, Offset: {}",
@@ -46,7 +51,6 @@ public class OutboxPublisherService {
                             }
                         });
 
-                // Kafka'ya iletilen kaydı işlendi olarak işaretliyoruz
                 event.setProcessed(true);
                 outboxRepository.save(event);
 
