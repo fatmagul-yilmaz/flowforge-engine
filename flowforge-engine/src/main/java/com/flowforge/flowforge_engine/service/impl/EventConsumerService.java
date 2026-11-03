@@ -25,7 +25,6 @@ public class EventConsumerService {
         log.info("EventConsumer: Received raw event payload from Kafka: {}", payload);
 
         try {
-            // Payload içerisinden eventId'yi okuyoruz
             JsonNode jsonNode = objectMapper.readTree(payload);
             String eventId = jsonNode.has("eventId") ? jsonNode.get("eventId").asText() : null;
 
@@ -37,12 +36,10 @@ public class EventConsumerService {
             EventRecord eventRecord = eventRepository.findByEventId(eventId).orElse(null);
 
             if (eventRecord != null && "PROCESSED".equals(eventRecord.getStatus())) {
-                // Idempotency: Mükerrer (duplicate) mesaj geldi, işleme almadan loglayıp geçiyoruz
                 log.warn("EventConsumer [IDEMPOTENCY TRIGGERED]: Event with ID {} has already been PROCESSED. Skipping.", eventId);
                 return;
             }
 
-            // Olayı işlendi olarak işaretliyoruz
             if (eventRecord != null) {
                 eventRecord.setStatus("PROCESSED");
                 eventRepository.save(eventRecord);
@@ -51,6 +48,12 @@ public class EventConsumerService {
 
         } catch (Exception e) {
             log.error("EventConsumer: Error occurred while consuming event payload: {}", payload, e);
+            throw new RuntimeException(e); // DLT mekanizmasının tetiklenmesi için exception fırlatıyoruz
         }
+    }
+
+    @KafkaListener(topics = "flowforge-events.dlt", groupId = "flowforge-dlt-group")
+    public void consumeDltEvent(String payload) {
+        log.error("EventConsumer [DLT MONITOR]: Received failed event from DLT topic. Payload: {}", payload);
     }
 }
