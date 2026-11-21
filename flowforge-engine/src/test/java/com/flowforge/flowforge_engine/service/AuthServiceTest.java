@@ -77,7 +77,6 @@ class AuthServiceTest {
     @Test
     @DisplayName("register: Başarılı kayıt durumunda JWT token dönmeli")
     void register_ShouldSuccess_WhenValidRequest() {
-        // Given
         when(userRepository.existsByUsername(registerRequest.getUsername())).thenReturn(false);
         when(userRepository.existsByEmail(registerRequest.getEmail())).thenReturn(false);
         when(roleRepository.findByName("ROLE_USER")).thenReturn(Optional.of(role));
@@ -85,10 +84,8 @@ class AuthServiceTest {
         when(userRepository.save(any(User.class))).thenReturn(user);
         when(jwtService.generateToken("authuser")).thenReturn("mocked-jwt-token");
 
-        // When
         AuthResponseDto response = authService.register(registerRequest);
 
-        // Then
         assertNotNull(response);
         assertEquals("mocked-jwt-token", response.getToken());
         assertEquals("authuser", response.getUsername());
@@ -100,15 +97,12 @@ class AuthServiceTest {
     @Test
     @DisplayName("login: Doğru kullanıcı adı ve şifre ile JWT token dönmeli")
     void login_ShouldSuccess_WhenValidCredentials() {
-        // Given
         when(userRepository.findByUsername(loginRequest.getUsername())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches(loginRequest.getPassword(), user.getPassword())).thenReturn(true);
         when(jwtService.generateToken(user.getUsername())).thenReturn("mocked-jwt-token");
 
-        // When
         AuthResponseDto response = authService.login(loginRequest);
 
-        // Then
         assertNotNull(response);
         assertEquals("mocked-jwt-token", response.getToken());
         assertEquals("Login successful", response.getMessage());
@@ -117,11 +111,9 @@ class AuthServiceTest {
     @Test
     @DisplayName("login: Yanlış şifre girildiğinde BadRequestException fırlatmalı")
     void login_ShouldThrowBadRequestException_WhenInvalidPassword() {
-        // Given
         when(userRepository.findByUsername(loginRequest.getUsername())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches(loginRequest.getPassword(), user.getPassword())).thenReturn(false);
 
-        // When & Then
         BadRequestException exception = assertThrows(BadRequestException.class,
                 () -> authService.login(loginRequest));
 

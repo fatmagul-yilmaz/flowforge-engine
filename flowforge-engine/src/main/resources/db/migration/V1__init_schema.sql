@@ -1,4 +1,3 @@
--- Roles Table
 CREATE TABLE roles (
                        id BIGSERIAL PRIMARY KEY,
                        name VARCHAR(50) NOT NULL UNIQUE,
@@ -7,7 +6,6 @@ CREATE TABLE roles (
                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Users Table
 CREATE TABLE users (
                        id BIGSERIAL PRIMARY KEY,
                        username VARCHAR(50) NOT NULL UNIQUE,
@@ -20,7 +18,6 @@ CREATE TABLE users (
                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- User Roles Junction Table (Many-to-Many)
 CREATE TABLE user_roles (
                             user_id BIGINT NOT NULL,
                             role_id BIGINT NOT NULL,
@@ -29,7 +26,6 @@ CREATE TABLE user_roles (
                             CONSTRAINT fk_user_roles_role FOREIGN KEY (role_id) REFERENCES roles (id) ON DELETE CASCADE
 );
 
--- Initial Base Roles Insert
 INSERT INTO roles (name, description) VALUES
                                           ('ROLE_ADMIN', 'System administrator with full access'),
                                           ('ROLE_USER', 'Standard user with basic access');

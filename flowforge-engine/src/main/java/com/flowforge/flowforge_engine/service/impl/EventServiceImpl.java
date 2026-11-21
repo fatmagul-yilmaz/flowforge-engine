@@ -19,12 +19,10 @@ public class EventServiceImpl {
 
     @Transactional
     public void processIncomingEvent(EventRequestDto dto) {
-        // Idempotency Kontrolü: Aynı event_id önceden işlendi mi?
         if (eventRepository.existsByEventId(dto.getEventId())) {
             throw new BadRequestException("Duplicate event! Event with ID " + dto.getEventId() + " already exists.");
         }
 
-        // 1. Event kaydını oluştur
         EventRecord eventRecord = EventRecord.builder()
                 .eventId(dto.getEventId())
                 .eventType(dto.getEventType())
@@ -33,7 +31,6 @@ public class EventServiceImpl {
                 .build();
         eventRepository.save(eventRecord);
 
-        // 2. Aynı Transaction içinde Outbox kaydını at (Transactional Outbox Pattern)
         OutboxEvent outboxEvent = OutboxEvent.builder()
                 .eventId(dto.getEventId())
                 .aggregateType(dto.getAggregateType())

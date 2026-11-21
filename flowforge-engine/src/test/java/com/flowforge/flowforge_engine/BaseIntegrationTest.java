@@ -35,7 +35,6 @@ public abstract class BaseIntegrationTest {
         registry.add("spring.datasource.username", postgresContainer::getUsername);
         registry.add("spring.datasource.password", postgresContainer::getPassword);
 
-        // Dynamic Kafka Bootstrap Server Override
         registry.add("spring.kafka.bootstrap-servers", kafkaContainer::getBootstrapServers);
         registry.add("spring.kafka.consumer.bootstrap-servers", kafkaContainer::getBootstrapServers);
         registry.add("spring.kafka.producer.bootstrap-servers", kafkaContainer::getBootstrapServers);

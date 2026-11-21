@@ -68,16 +68,13 @@ class UserServiceTest {
     @Test
     @DisplayName("createUser: Başarılı şekilde kullanıcı oluşturulmalı")
     void createUser_ShouldSuccess_WhenValidRequest() {
-        // Given
         when(userRepository.existsByUsername(createRequest.getUsername())).thenReturn(false);
         when(userRepository.existsByEmail(createRequest.getEmail())).thenReturn(false);
         when(roleRepository.findByName("ROLE_USER")).thenReturn(Optional.of(role));
         when(userRepository.save(any(User.class))).thenReturn(user);
 
-        // When
         UserResponseDto response = userService.createUser(createRequest);
 
-        // Then
         assertNotNull(response);
         assertEquals("testuser", response.getUsername());
         assertEquals("test@example.com", response.getEmail());
@@ -88,10 +85,8 @@ class UserServiceTest {
     @Test
     @DisplayName("createUser: Username zaten varsa BadRequestException fırlatmalı")
     void createUser_ShouldThrowBadRequestException_WhenUsernameExists() {
-        // Given
         when(userRepository.existsByUsername(createRequest.getUsername())).thenReturn(true);
 
-        // When & Then
         BadRequestException exception = assertThrows(BadRequestException.class,
                 () -> userService.createUser(createRequest));
 
@@ -102,13 +97,10 @@ class UserServiceTest {
     @Test
     @DisplayName("getUserByUsername: Kullanıcı bulunursa DTO dönmeli")
     void getUserByUsername_ShouldReturnUser_WhenUserExists() {
-        // Given
         when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(user));
 
-        // When
         UserResponseDto response = userService.getUserByUsername("testuser");
 
-        // Then
         assertNotNull(response);
         assertEquals("testuser", response.getUsername());
         verify(userRepository, times(1)).findByUsername("testuser");
@@ -117,10 +109,8 @@ class UserServiceTest {
     @Test
     @DisplayName("getUserByUsername: Kullanıcı bulunamazsa ResourceNotFoundException fırlatmalı")
     void getUserByUsername_ShouldThrowResourceNotFoundException_WhenUserDoesNotExist() {
-        // Given
         when(userRepository.findByUsername("nonexistent")).thenReturn(Optional.empty());
 
-        // When & Then
         ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> userService.getUserByUsername("nonexistent"));
 

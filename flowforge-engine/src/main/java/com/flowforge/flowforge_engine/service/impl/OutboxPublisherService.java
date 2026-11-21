@@ -35,10 +35,8 @@ public class OutboxPublisherService {
 
         for (OutboxEvent event : unprocessedEvents) {
             try {
-                // eventId ve payload'u içeren bütünsel JSON mesajını oluşturuyoruz
                 String kafkaMessagePayload = objectMapper.writeValueAsString(event);
 
-                // Kafka Topic'ine hazır JSON'ı gönderiyoruz
                 kafkaTemplate.send(KafkaConfig.FLOWFORGE_EVENTS_TOPIC, event.getAggregateId(), kafkaMessagePayload)
                         .whenComplete((result, ex) -> {
                             if (ex == null) {

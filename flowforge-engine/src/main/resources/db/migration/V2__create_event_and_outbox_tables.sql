@@ -1,4 +1,3 @@
--- Events tablosu (Gelen olayların ham kaydı)
 CREATE TABLE events (
                         id BIGSERIAL PRIMARY KEY,
                         event_id VARCHAR(100) NOT NULL UNIQUE,
@@ -9,7 +8,6 @@ CREATE TABLE events (
                         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Outbox tablosu (Kafka'ya fırlatılacak olayların güvenli kaydı)
 CREATE TABLE outbox_events (
                                id BIGSERIAL PRIMARY KEY,
                                event_id VARCHAR(100) NOT NULL,
@@ -21,6 +19,5 @@ CREATE TABLE outbox_events (
                                created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Index'ler (Performanslı sorgulama için)
 CREATE INDEX idx_events_event_id ON events(event_id);
 CREATE INDEX idx_outbox_unprocessed ON outbox_events(processed) WHERE processed = FALSE;

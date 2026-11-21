@@ -48,7 +48,7 @@ public class EventConsumerService {
 
         } catch (Exception e) {
             log.error("EventConsumer: Error occurred while consuming event payload: {}", payload, e);
-            throw new RuntimeException(e); // DLT mekanizmasının tetiklenmesi için exception fırlatıyoruz
+            throw new RuntimeException(e);
         }
     }
 
