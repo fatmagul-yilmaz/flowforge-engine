@@ -1,15 +1,20 @@
 package com.flowforge.flowforge_engine.service.impl;
 
-import com.flowforge.flowforge_engine.config.KafkaConfig;
-import com.flowforge.flowforge_engine.model.EventRecord;
-import com.flowforge.flowforge_engine.repository.EventRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flowforge.flowforge_engine.config.KafkaConfig;
+import com.flowforge.flowforge_engine.model.EventRecord;
+import com.flowforge.flowforge_engine.model.WorkflowRule;
+import com.flowforge.flowforge_engine.repository.EventRepository;
+import com.flowforge.flowforge_engine.service.RuleEngineService;
+import com.flowforge.flowforge_engine.service.WorkflowOrchestratorService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Slf4j
 @Service
@@ -17,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class EventConsumerService {
 
     private final EventRepository eventRepository;
+    private final RuleEngineService ruleEngineService;
+    private final WorkflowOrchestratorService workflowOrchestratorService;
     private final ObjectMapper objectMapper;
 
     @KafkaListener(topics = KafkaConfig.FLOWFORGE_EVENTS_TOPIC, groupId = "flowforge-group")
@@ -41,6 +48,23 @@ public class EventConsumerService {
             }
 
             if (eventRecord != null) {
+                JsonNode eventDataNode = extractEventPayloadNode(jsonNode, eventRecord);
+                String normalizedPayloadJson = eventDataNode != null ? eventDataNode.toString() : "{}";
+
+                List<WorkflowRule> matchingRules = ruleEngineService.evaluateMatchingRules(
+                        eventRecord.getEventType(),
+                        eventDataNode
+                );
+
+                if (matchingRules.isEmpty()) {
+                    log.info("EventConsumer: No active rules matched for eventId={} (type={}).",
+                            eventId, eventRecord.getEventType());
+                } else {
+                    for (WorkflowRule rule : matchingRules) {
+                        workflowOrchestratorService.triggerWorkflow(eventRecord, rule, normalizedPayloadJson);
+                    }
+                }
+
                 eventRecord.setStatus("PROCESSED");
                 eventRepository.save(eventRecord);
                 log.info("EventConsumer: Event with ID {} successfully processed and marked as PROCESSED.", eventId);
@@ -49,6 +73,25 @@ public class EventConsumerService {
         } catch (Exception e) {
             log.error("EventConsumer: Error occurred while consuming event payload: {}", payload, e);
             throw new RuntimeException(e);
+        }
+    }
+
+    private JsonNode extractEventPayloadNode(JsonNode kafkaMessageNode, EventRecord eventRecord) {
+        try {
+            JsonNode rawPayload = kafkaMessageNode.has("payload")
+                    ? kafkaMessageNode.get("payload")
+                    : (eventRecord.getPayload() != null ? objectMapper.readTree(eventRecord.getPayload()) : null);
+
+            if (rawPayload == null || rawPayload.isNull()) {
+                return kafkaMessageNode;
+            }
+            if (rawPayload.isTextual()) {
+                return objectMapper.readTree(rawPayload.asText());
+            }
+            return rawPayload;
+        } catch (Exception e) {
+            log.warn("EventConsumer: Could not parse inner payload as JSON, falling back to root message node.");
+            return kafkaMessageNode;
         }
     }
 

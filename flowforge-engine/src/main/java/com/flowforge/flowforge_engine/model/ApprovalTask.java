@@ -1,0 +1,54 @@
+package com.flowforge.flowforge_engine.model;
+
+import com.flowforge.flowforge_engine.model.enums.ApprovalStatus;
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "approval_tasks")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class ApprovalTask extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "task_code", nullable = false, unique = true, length = 100)
+    private String taskCode;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "workflow_instance_id", nullable = false)
+    private WorkflowInstance workflowInstance;
+
+    @Column(nullable = false, length = 200)
+    private String title;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
+    @Column(name = "assigned_role", nullable = false, length = 50)
+    private String assignedRole;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private ApprovalStatus status;
+
+    @Column(name = "decision_by", length = 100)
+    private String decisionBy;
+
+    @Column(name = "decision_reason", columnDefinition = "TEXT")
+    private String decisionReason;
+
+    @Column(name = "decided_at")
+    private LocalDateTime decidedAt;
+
+    @Version
+    @Column(nullable = false)
+    private Long version;
+}
