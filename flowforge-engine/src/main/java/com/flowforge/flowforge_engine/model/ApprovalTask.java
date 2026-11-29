@@ -1,5 +1,6 @@
 package com.flowforge.flowforge_engine.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.flowforge.flowforge_engine.model.enums.ApprovalStatus;
 import jakarta.persistence.*;
 import lombok.*;
@@ -13,6 +14,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class ApprovalTask extends BaseEntity {
 
     @Id
