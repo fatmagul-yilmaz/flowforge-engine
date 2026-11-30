@@ -2,6 +2,8 @@ package com.flowforge.flowforge_engine;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flowforge.flowforge_engine.repository.ApprovalTaskRepository;
+import com.flowforge.flowforge_engine.service.impl.EventConsumerService;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -9,7 +11,9 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.MediaType;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -26,6 +30,9 @@ import java.time.Duration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -67,6 +74,15 @@ class FlowforgeEndToEndIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private ApprovalTaskRepository approvalTaskRepository;
+
+    @Autowired
+    private KafkaTemplate<String, String> kafkaTemplate;
+
+    @SpyBean
+    private EventConsumerService eventConsumerService;
 
     private static String jwtToken;
     private static String createdTaskCode;
@@ -165,7 +181,7 @@ class FlowforgeEndToEndIntegrationTest {
 
     @Test
     @Order(3)
-    void shouldApproveTaskCompleteWorkflowAndRejectDuplicateDecisionWithConflict() throws Exception {
+    void shouldApproveTaskCompleteWorkflowAndRejectDuplicateDecision() throws Exception {
         String approvePayload = """
                 {
                   "reason": "Entegrasyon testi onayı"
@@ -181,7 +197,6 @@ class FlowforgeEndToEndIntegrationTest {
                 .andExpect(jsonPath("$.status").value("APPROVED"))
                 .andExpect(jsonPath("$.workflowInstance.currentState").value("COMPLETED"));
 
-        // Aynı göreve ikinci karar -> 409 Conflict
         // Aynı göreve ikinci karar -> 400 Bad Request (İş kuralı doğrulaması)
         mockMvc.perform(post("/api/v1/approvals/" + createdTaskCode + "/approve")
                         .header("Authorization", "Bearer " + jwtToken)
@@ -195,5 +210,41 @@ class FlowforgeEndToEndIntegrationTest {
                         .header("Authorization", "Bearer " + jwtToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(greaterThanOrEqualTo(4)));
+    }
+
+    @Test
+    @Order(4)
+    void shouldEnforceIdempotencyWhenDuplicateEventIsPublishedToKafka() throws Exception {
+        long initialTaskCount = approvalTaskRepository.count();
+
+        // Daha önce PROCESSED olarak işaretlenen evt-it-2026-999 olayını doğrudan Kafka topic'ine tekrar bas
+        String duplicateKafkaMessage = """
+                {
+                  "eventId": "evt-it-2026-999",
+                  "eventType": "PAYMENT_CREATED",
+                  "payload": "{\\"amount\\": 25000, \\"currency\\": \\"TRY\\"}"
+                }
+                """;
+
+        kafkaTemplate.send("flowforge-events", "PAY-999", duplicateKafkaMessage).get();
+
+        // Consumer mesajı işlese bile idempotency koruması sayesinde yeni task/workflow oluşmamalı
+        await().during(Duration.ofSeconds(3))
+                .atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(approvalTaskRepository.count()).isEqualTo(initialTaskCount));
+    }
+
+    @Test
+    @Order(5)
+    void shouldRouteMalformedPayloadToDeadLetterTopicAfterRetries() throws Exception {
+        String malformedJsonPayload = "{ invalid-json-payload-for-dlt-test ";
+
+        kafkaTemplate.send("flowforge-events", "DLT-KEY-1", malformedJsonPayload).get();
+
+        // Retry mekanizması tamamlandıktan sonra mesajın flowforge-events.dlt listener'ına düştüğünü doğrula
+        await().atMost(Duration.ofSeconds(15))
+                .pollInterval(Duration.ofMillis(500))
+                .untilAsserted(() -> verify(eventConsumerService, atLeastOnce())
+                        .consumeDltEvent(contains("invalid-json-payload-for-dlt-test")));
     }
 }
