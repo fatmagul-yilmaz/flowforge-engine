@@ -64,7 +64,9 @@ public class WorkflowOrchestratorService {
 
     private void transitionToApproval(WorkflowInstance instance, WorkflowRule rule, EventRecord eventRecord) {
         String assignedRole = "ROLE_ADMIN";
-        String taskTitle = rule.getName() + " - Yönetici Onayı";
+        String taskTitle = rule.getName();
+        String requestedBy = null;
+        String customReason = "";
 
         try {
             if (rule.getActionConfigJson() != null) {
@@ -76,20 +78,35 @@ public class WorkflowOrchestratorService {
                     taskTitle = configNode.get("taskTitle").asText();
                 }
             }
+            if (instance.getContextJson() != null) {
+                JsonNode ctxNode = objectMapper.readTree(instance.getContextJson());
+                if (ctxNode.has("requestedBy")) {
+                    requestedBy = ctxNode.get("requestedBy").asText();
+                }
+                if (ctxNode.has("reason")) {
+                    customReason = ctxNode.get("reason").asText();
+                }
+            }
         } catch (Exception e) {
-            log.warn("Orchestrator: Could not parse actionConfigJson for rule id={}, using defaults.", rule.getId());
+            log.warn("Orchestrator: Could not parse JSON config/context for rule id={}", rule.getId());
         }
 
         instance.setCurrentState(WorkflowState.WAITING_FOR_APPROVAL);
         workflowInstanceRepository.save(instance);
+
+        String requesterInfo = requestedBy != null ? "Talep Eden: " + requestedBy + " | " : "";
+        String desc = requesterInfo + (customReason.isBlank()
+                ? "Olay ID: " + eventRecord.getEventId() + " (" + eventRecord.getEventType() + ") için onay bekleniyor."
+                : customReason);
 
         String taskCode = "TSK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         ApprovalTask task = ApprovalTask.builder()
                 .taskCode(taskCode)
                 .workflowInstance(instance)
                 .title(taskTitle)
-                .description("Olay ID: " + eventRecord.getEventId() + " (" + eventRecord.getEventType() + ") için yönetici onayı bekleniyor.")
+                .description(desc)
                 .assignedRole(assignedRole)
+                .requestedBy(requestedBy)
                 .status(ApprovalStatus.PENDING)
                 .build();
 
@@ -99,13 +116,13 @@ public class WorkflowOrchestratorService {
                 "APPROVAL_TASK",
                 taskCode,
                 "TASK_CREATED",
-                "SYSTEM",
-                "İş akışı WAITING_FOR_APPROVAL durumuna alındı ve onay görevi atandı (" + assignedRole + ").",
+                requestedBy != null ? requestedBy : "SYSTEM",
+                "Onay görevi oluşturuldu ve ilgili birime atandı (" + assignedRole + ").",
                 instance.getContextJson()
         );
 
-        log.info("Orchestrator [WAITING_FOR_APPROVAL]: Workflow {} paused and created task {} for role {}",
-                instance.getWorkflowCode(), taskCode, assignedRole);
+        log.info("Orchestrator [WAITING_FOR_APPROVAL]: Workflow {} paused and created task {} for role {} (requestedBy={})",
+                instance.getWorkflowCode(), taskCode, assignedRole, requestedBy);
     }
 
     private void completeAutomatically(WorkflowInstance instance, WorkflowRule rule) {
@@ -121,8 +138,5 @@ public class WorkflowOrchestratorService {
                 "Otomatik aksiyon kuralı başarıyla yürütüldü: " + rule.getName(),
                 instance.getContextJson()
         );
-
-        log.info("Orchestrator [COMPLETED]: Workflow {} auto-completed for rule '{}'",
-                instance.getWorkflowCode(), rule.getName());
     }
 }

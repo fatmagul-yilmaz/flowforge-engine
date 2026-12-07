@@ -1,17 +1,21 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Lock, User, Mail, ArrowRight } from 'lucide-react';
+import { ShieldCheck, Lock, User, Mail, ArrowRight, Globe, Briefcase, Info } from 'lucide-react';
 import apiClient from '../api/client';
-import type { AuthResponse } from '../types';
+import { translations, type Lang } from '../i18n/translations';
 
 interface AuthScreenProps {
-    onLoginSuccess: (token: string, username: string) => void;
+    lang: Lang;
+    onToggleLang: () => void;
+    onLoginSuccess: (token: string, username: string, roles: string[]) => void;
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({ lang, onToggleLang, onLoginSuccess }) => {
+    const t = translations[lang];
     const [isRegister, setIsRegister] = useState(false);
-    const [username, setUsername] = useState('admin');
-    const [email, setEmail] = useState('admin@flowforge.io');
+    const [username, setUsername] = useState('fatmagul');
+    const [email, setEmail] = useState('fatmagul@flowforge.io');
     const [password, setPassword] = useState('Password123!');
+    const [requestedRole, setRequestedRole] = useState('ROLE_USER');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [info, setInfo] = useState<string | null>(null);
@@ -24,47 +28,63 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
 
         try {
             if (isRegister) {
-                await apiClient.post('/auth/register', { username, email, password });
-                setInfo('Kayıt başarılı! Şimdi giriş yapabilirsiniz.');
+                const res = await apiClient.post('/auth/register', {
+                    username,
+                    email,
+                    password,
+                    requestedRole,
+                });
+                setInfo(res.data?.message || t.registerSuccess);
                 setIsRegister(false);
             } else {
-                const res = await apiClient.post<AuthResponse>('/auth/login', { username, password });
+                const res = await apiClient.post('/auth/login', { username, password });
                 const token = res.data.token;
+                const roles: string[] = res.data.roles || ['ROLE_USER'];
                 localStorage.setItem('flowforge_token', token);
                 localStorage.setItem('flowforge_user', username);
-                onLoginSuccess(token, username);
+                localStorage.setItem('flowforge_roles', JSON.stringify(roles));
+                onLoginSuccess(token, username, roles);
             }
         } catch (err: any) {
-            const msg =
-                err.response?.data?.message ||
-                (typeof err.response?.data === 'string' ? err.response.data : null) ||
-                'Kimlik doğrulama başarısız. Bilgileri ve sunucu bağlantısını kontrol edin.';
-            setError(msg);
+            const fieldErrors = err.response?.data?.fieldErrors;
+            if (fieldErrors && typeof fieldErrors === 'object') {
+                const firstMsg = Object.values(fieldErrors)[0] as string;
+                setError(firstMsg);
+            } else {
+                setError(err.response?.data?.message || t.authError);
+            }
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative">
+            <button
+                type="button"
+                onClick={onToggleLang}
+                className="absolute top-5 right-5 flex items-center gap-1.5 bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-300 text-xs px-3 py-1.5 rounded-lg transition cursor-pointer"
+            >
+                <Globe className="w-3.5 h-3.5 text-indigo-400" />
+                {lang === 'tr' ? 'Türkçe (TR)' : 'English (EN)'}
+            </button>
+
             <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-8">
                 <div className="flex items-center gap-3 mb-6">
                     <div className="w-11 h-11 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
                         <ShieldCheck className="w-6 h-6" />
                     </div>
                     <div>
-                        <h1 className="text-xl font-bold text-white tracking-tight">FlowForge Engine</h1>
-                        <p className="text-xs text-slate-400">Event-Driven Orchestration & Governance</p>
+                        <h1 className="text-xl font-bold text-white tracking-tight">{t.appName}</h1>
+                        <p className="text-xs text-slate-400">{t.appSubtitle}</p>
                     </div>
                 </div>
 
                 <h2 className="text-lg font-semibold text-slate-100 mb-1">
-                    {isRegister ? 'Yeni Hesap Oluştur' : 'Yönetim Paneline Giriş'}
+                    {isRegister ? t.registerTitle : t.loginTitle}
                 </h2>
                 <p className="text-sm text-slate-400 mb-6">
-                    {isRegister
-                        ? 'Sistem yöneticisi veya operatör hesabı tanımlayın.'
-                        : 'Kuralları, onay görevlerini ve denetim kayıtlarını yönetin.'}
+                    {isRegister ? t.registerSubtitle : t.loginSubtitle}
                 </p>
 
                 {error && (
@@ -80,7 +100,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
-                        <label className="block text-xs font-medium text-slate-300 mb-1.5">Kullanıcı Adı</label>
+                        <label className="block text-xs font-medium text-slate-300 mb-1.5">{t.username}</label>
                         <div className="relative">
                             <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
                             <input
@@ -89,30 +109,62 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
                                 value={username}
                                 onChange={(e) => setUsername(e.target.value)}
                                 className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
-                                placeholder="admin"
                             />
                         </div>
                     </div>
 
                     {isRegister && (
-                        <div>
-                            <label className="block text-xs font-medium text-slate-300 mb-1.5">E-posta</label>
-                            <div className="relative">
-                                <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
-                                <input
-                                    type="email"
-                                    required
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                    className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
-                                    placeholder="admin@flowforge.io"
-                                />
+                        <>
+                            <div>
+                                <label className="block text-xs font-medium text-slate-300 mb-1.5">{t.email}</label>
+                                <div className="relative">
+                                    <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+                                    <input
+                                        type="email"
+                                        required
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
+                                        className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                                    />
+                                </div>
                             </div>
-                        </div>
+
+                            <div>
+                                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                                    {lang === 'tr' ? 'Departman / Pozisyon Seçimi' : 'Department / Role Selection'}
+                                </label>
+                                <div className="relative">
+                                    <Briefcase className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+                                    <select
+                                        value={requestedRole}
+                                        onChange={(e) => setRequestedRole(e.target.value)}
+                                        className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                                    >
+                                        <option value="ROLE_USER">
+                                            {lang === 'tr' ? 'Çalışan (Standart Kullanıcı)' : 'Employee (Standard User)'}
+                                        </option>
+                                        <option value="ROLE_HR">
+                                            {lang === 'tr' ? 'İnsan Kaynakları (İK Uzmanı - Müdür Onaylı)' : 'Human Resources (HR - Requires Manager Approval)'}
+                                        </option>
+                                        <option value="ROLE_ACCOUNTANT">
+                                            {lang === 'tr' ? 'Muhasebe (Finans Uzmanı - Müdür Onaylı)' : 'Accounting (Requires Manager Approval)'}
+                                        </option>
+                                    </select>
+                                </div>
+                                {requestedRole !== 'ROLE_USER' && (
+                                    <p className="mt-1.5 text-[11px] text-amber-300/90 flex items-start gap-1.5">
+                                        <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                                        {lang === 'tr'
+                                            ? 'Güvenlik gereği hesabınız önce Çalışan olarak açılır; seçtiğiniz departman yetkisi Müdür onayından sonra aktifleşir.'
+                                            : 'For security, your account starts as Employee; department permissions activate after Manager approval.'}
+                                    </p>
+                                )}
+                            </div>
+                        </>
                     )}
 
                     <div>
-                        <label className="block text-xs font-medium text-slate-300 mb-1.5">Şifre</label>
+                        <label className="block text-xs font-medium text-slate-300 mb-1.5">{t.password}</label>
                         <div className="relative">
                             <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
                             <input
@@ -121,9 +173,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
-                                placeholder="••••••••"
                             />
                         </div>
+                        {isRegister && (
+                            <p className="mt-1.5 text-[11px] text-slate-400">
+                                {lang === 'tr'
+                                    ? 'Şifre kuralı: En az 8 karakter, en az 1 büyük harf, 1 küçük harf ve 1 rakam içermelidir (Örn: Ceren123).'
+                                    : 'Password rule: Min 8 chars, at least 1 uppercase, 1 lowercase, and 1 number (e.g., Ceren123).'}
+                            </p>
+                        )}
                     </div>
 
                     <button
@@ -131,7 +189,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
                         disabled={loading}
                         className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium text-sm py-2.5 rounded-lg flex items-center justify-center gap-2 transition cursor-pointer"
                     >
-                        {loading ? 'İşleniyor...' : isRegister ? 'Kayıt Ol' : 'Giriş Yap'}
+                        {loading ? t.processing : isRegister ? t.registerBtn : t.loginBtn}
                         <ArrowRight className="w-4 h-4" />
                     </button>
                 </form>
@@ -143,10 +201,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
                             setIsRegister(!isRegister);
                             setError(null);
                             setInfo(null);
+                            if (!isRegister) {
+                                setUsername('');
+                                setEmail('');
+                                setPassword('');
+                                setRequestedRole('ROLE_USER');
+                            }
                         }}
                         className="text-xs text-indigo-400 hover:text-indigo-300 transition cursor-pointer"
                     >
-                        {isRegister ? 'Zaten hesabınız var mı? Giriş yapın' : 'Hesabınız yok mu? Yeni kullanıcı oluşturun'}
+                        {isRegister ? t.hasAccount : t.noAccount}
                     </button>
                 </div>
             </div>

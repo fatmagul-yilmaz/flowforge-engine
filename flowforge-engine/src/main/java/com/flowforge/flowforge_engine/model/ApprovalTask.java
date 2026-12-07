@@ -37,6 +37,9 @@ public class ApprovalTask extends BaseEntity {
     @Column(name = "assigned_role", nullable = false, length = 50)
     private String assignedRole;
 
+    @Column(name = "requested_by", length = 100)
+    private String requestedBy;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private ApprovalStatus status;
