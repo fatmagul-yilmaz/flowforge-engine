@@ -168,7 +168,7 @@ FlowForge decouples event ingestion from workflow execution to guarantee zero da
 ### 1️⃣ Clone the Repository
 
 ```bash
-git clone [https://github.com/fatmagul-yilmaz/flowforge-engine.git](https://github.com/fatmagul-yilmaz/flowforge-engine.git)
+git clone https://github.com/fatmagul-yilmaz/flowforge-engine.git
 cd flowforge-engine
 ```
 
@@ -205,7 +205,7 @@ http://localhost:5173
 | Username | Role | Department |
 |------|---------|---------|
 | `fatmagul` | `ROLE_ADMIN` | Manager (Executive Approver & Rule Admin) |
-| `irem_ik` | `ROLE_HR` | Human Resources |
+| `ceren_ik` | `ROLE_HR` | Human Resources |
 | `muhasebe_ceren` | `ROLE_ACCOUNTANT` | Accounting & Finance |
 | `poyraz` | `ROLE_USER` | Employee (Requester) |
 
