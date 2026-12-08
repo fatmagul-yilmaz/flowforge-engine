@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.flowforge.flowforge_engine.model.enums.ApprovalStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -52,6 +54,29 @@ public class ApprovalTask extends BaseEntity {
 
     @Column(name = "decided_at")
     private LocalDateTime decidedAt;
+
+    @Column(name = "step_number", nullable = false)
+    @Builder.Default
+    private Integer stepNumber = 1;
+
+    @Column(name = "total_steps", nullable = false)
+    @Builder.Default
+    private Integer totalSteps = 1;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "chain_steps_json", columnDefinition = "jsonb")
+    private String chainStepsJson;
+
+    @Column(name = "sla_deadline")
+    private LocalDateTime slaDeadline;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean escalated = false;
+
+    @Column(name = "sla_breached", nullable = false)
+    @Builder.Default
+    private Boolean slaBreached = false;
 
     @Version
     @Column(nullable = false)

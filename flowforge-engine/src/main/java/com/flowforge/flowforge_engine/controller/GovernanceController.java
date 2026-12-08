@@ -11,6 +11,7 @@ import com.flowforge.flowforge_engine.repository.WorkflowRuleRepository;
 import com.flowforge.flowforge_engine.service.ApprovalService;
 import com.flowforge.flowforge_engine.service.AuditLogService;
 import com.flowforge.flowforge_engine.service.RuleEngineService;
+import com.flowforge.flowforge_engine.service.SlaMonitorScheduler;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -29,6 +30,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class GovernanceController {
 
+    private final SlaMonitorScheduler slaMonitorScheduler;
     private final ApprovalService approvalService;
     private final WorkflowRuleRepository workflowRuleRepository;
     private final WorkflowInstanceRepository workflowInstanceRepository;
@@ -111,6 +113,11 @@ public class GovernanceController {
         return ResponseEntity.ok(updated);
     }
 
+    @PostMapping("/approvals/{taskCode}/simulate-sla")
+    @PreAuthorize("hasAnyRole('ADMIN', 'HR', 'ACCOUNTANT')")
+    public ResponseEntity<ApprovalTask> simulateSlaTimeout(@PathVariable String taskCode) {
+        return ResponseEntity.ok(slaMonitorScheduler.simulateSlaTimeout(taskCode));
+    }
     // --- 3. WORKFLOW INSTANCE & AUDIT LOG İZLEME ---
 
     @GetMapping("/workflows")
