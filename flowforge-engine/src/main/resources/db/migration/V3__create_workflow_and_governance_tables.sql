@@ -32,7 +32,7 @@ CREATE TABLE workflow_instances (
 CREATE INDEX idx_workflow_instances_state ON workflow_instances(current_state);
 CREATE INDEX idx_workflow_instances_event_id ON workflow_instances(event_id);
 
--- 3. İnsan Onay Görevleri (Optimistic Locking için @Version içerir)
+-- 3. İnsan Onay Görevleri
 CREATE TABLE approval_tasks (
                                 id BIGSERIAL PRIMARY KEY,
                                 task_code VARCHAR(100) NOT NULL UNIQUE,
@@ -51,12 +51,12 @@ CREATE TABLE approval_tasks (
 
 CREATE INDEX idx_approval_tasks_status ON approval_tasks(status);
 
--- 4. Değiştirilemez Denetim Kayıtları (Immutable Audit Log)
+-- 4. Değiştirilemez Denetim Kayıtları
 CREATE TABLE audit_logs (
                             id BIGSERIAL PRIMARY KEY,
-                            entity_type VARCHAR(50) NOT NULL, -- WORKFLOW_INSTANCE, APPROVAL_TASK, WORKFLOW_RULE
+                            entity_type VARCHAR(50) NOT NULL,
                             entity_id VARCHAR(100) NOT NULL,
-                            action VARCHAR(80) NOT NULL, -- WORKFLOW_STARTED, TASK_CREATED, TASK_APPROVED, TASK_REJECTED, WORKFLOW_COMPLETED
+                            action VARCHAR(80) NOT NULL,
                             actor VARCHAR(100) NOT NULL,
                             reason TEXT,
                             details_json JSONB,
@@ -66,7 +66,6 @@ CREATE TABLE audit_logs (
 CREATE INDEX idx_audit_logs_entity ON audit_logs(entity_type, entity_id);
 CREATE INDEX idx_audit_logs_created_at ON audit_logs(created_at DESC);
 
--- Demo & Rapor Senaryosu İçin Başlangıç Kuralı (10.000 TL üzeri Yetersiz Bakiye ödemesi -> Finans Yönetici Onayı)
 INSERT INTO workflow_rules (name, description, event_type, conditions_json, action_type, action_config_json, active, priority)
 VALUES (
            'Yüksek Tutarlı Ödeme Hatası Onay Kuralı',

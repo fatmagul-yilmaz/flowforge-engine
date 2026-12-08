@@ -18,5 +18,5 @@ public class ErrorDetails {
     private String error;
     private String message;
     private String path;
-    private Map<String, String> validationErrors; // Validation hataları için alan bazlı harita
+    private Map<String, String> validationErrors;
 }

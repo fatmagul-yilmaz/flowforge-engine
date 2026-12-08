@@ -48,7 +48,6 @@ public class EventConsumerService {
             }
 
             if (eventRecord != null) {
-                // Canlı DLT demo testi için kasıtlı hata simülasyonu
                 if ("SIMULATE_DLT_FAILURE".equals(eventRecord.getEventType())) {
                     log.warn("EventConsumer [DLT TEST]: Simulating failure for eventId={}. Routing to DLT after retries...", eventId);
                     throw new RuntimeException("Simulated poison-pill event failure for DLT verification");
@@ -66,7 +65,6 @@ public class EventConsumerService {
                     log.info("EventConsumer: No active rules matched for eventId={} (type={}).",
                             eventId, eventRecord.getEventType());
                 } else {
-                    // En yüksek öncelikli eşleşen kuralı çalıştır (tek olay için çift onay açılmasını önler)
                     WorkflowRule highestPriorityRule = matchingRules.get(0);
                     workflowOrchestratorService.triggerWorkflow(eventRecord, highestPriorityRule, normalizedPayloadJson);
                 }

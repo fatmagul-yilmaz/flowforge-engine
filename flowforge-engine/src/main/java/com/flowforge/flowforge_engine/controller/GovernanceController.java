@@ -37,8 +37,6 @@ public class GovernanceController {
     private final RuleEngineService ruleEngineService;
     private final AuditLogService auditLogService;
 
-    // --- 1. DİNAMİK KURAL YÖNETİMİ (SADECE MÜDÜR / ADMIN) ---
-
     @GetMapping("/rules")
     public ResponseEntity<List<WorkflowRule>> getAllRules() {
         return ResponseEntity.ok(workflowRuleRepository.findAll());
@@ -74,8 +72,6 @@ public class GovernanceController {
 
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
-
-    // --- 2. İNSAN ONAYI (MÜDÜR, İK VE MUHASEBE ROLLERİ) ---
 
     @GetMapping("/approvals")
     public ResponseEntity<List<ApprovalTask>> getAllApprovalTasks() {
@@ -118,7 +114,6 @@ public class GovernanceController {
     public ResponseEntity<ApprovalTask> simulateSlaTimeout(@PathVariable String taskCode) {
         return ResponseEntity.ok(slaMonitorScheduler.simulateSlaTimeout(taskCode));
     }
-    // --- 3. WORKFLOW INSTANCE & AUDIT LOG İZLEME ---
 
     @GetMapping("/workflows")
     public ResponseEntity<List<WorkflowInstance>> getAllWorkflows() {

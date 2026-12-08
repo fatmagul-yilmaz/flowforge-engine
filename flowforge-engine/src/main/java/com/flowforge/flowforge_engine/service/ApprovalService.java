@@ -57,12 +57,10 @@ public class ApprovalService {
             throw new BadRequestException("Bu görev zaten sonuçlandırılmış. Mevcut durum: " + task.getStatus());
         }
 
-        // 1. Maker-Checker (Görevler Ayrılığı) Kontrolü: Kimse kendi talebini onaylayamaz!
         if (task.getRequestedBy() != null && task.getRequestedBy().equalsIgnoreCase(decidedBy)) {
             throw new BadRequestException("Görevler Ayrılığı (Maker-Checker) ilkesi gereği kendi oluşturduğunuz talebi onaylayamaz/reddedemezsiniz.");
         }
 
-        // 2. Departman / Rol Yetki Kontrolü
         boolean isAdmin = actorRoles.contains("ROLE_ADMIN");
         boolean hasAssignedRole = actorRoles.contains(task.getAssignedRole());
         if (!isAdmin && !hasAssignedRole) {
@@ -102,7 +100,6 @@ public class ApprovalService {
                 instance.getContextJson()
         );
 
-        // 3. Eğer çok aşamalı zincirde sonraki adım varsa süreci kapatma, sonraki birime aktar!
         if (hasNextStep) {
             int nextStepNumber = currentStep + 1;
             String nextRole = extractRoleForStep(updatedChainJson, nextStepNumber);
@@ -141,7 +138,6 @@ public class ApprovalService {
             return savedTask;
         }
 
-        // 4. Son adım tamamlandıysa veya talep reddedildiyse iş akışını sonuçlandır
         WorkflowState nextWorkflowState = approved ? WorkflowState.COMPLETED : WorkflowState.REJECTED;
         instance.setCurrentState(nextWorkflowState);
         instance.setCompletedAt(LocalDateTime.now());
