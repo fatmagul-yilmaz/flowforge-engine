@@ -79,6 +79,9 @@ FlowForge decouples event ingestion from workflow execution to guarantee zero da
 ### 📜 Immutable Audit Trail
 - Every state transition—event ingestion, rule match, task creation, approval/rejection, chain progression, and SLA escalation—is recorded in `audit_logs` with actor and payload context.
 
+### 🌐 Bilingual Interface (Turkish & English Localization)
+- **Instant Language Switching:** Supports seamless runtime switching between **Turkish (TR)** and **English (EN)** across all dashboard views, approval queues, dynamic rule builders, SLA countdown badges, and workflow lifecycle timelines.
+
 ---
 
 ## 🖥️ Live Dashboard Preview
