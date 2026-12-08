@@ -20,19 +20,24 @@ import {
   Activity,
   X,
   Lock,
+  UserCheck,
+  Search,
+  AlertTriangle,
+  FastForward,
 } from 'lucide-react';
 import apiClient from './api/client';
 import { AuthScreen } from './components/AuthScreen';
 import type { ApprovalTask, AuditLog, WorkflowInstance, WorkflowRule } from './types';
 import { translations, type Lang } from './i18n/translations';
 
-type Tab = 'approvals' | 'simulator' | 'rules' | 'workflows' | 'audit';
+type Tab = 'approvals' | 'my-requests' | 'simulator' | 'rules' | 'workflows' | 'audit';
 type TaskFilter = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
 
 interface ConditionItem {
   field: string;
   operator: string;
   value: string | number;
+  type?: string;
 }
 
 const PROCESS_SCHEMAS: Record<
@@ -184,11 +189,12 @@ export function App() {
 
   const isAdmin = roles.includes('ROLE_ADMIN');
   const isHr = roles.includes('ROLE_HR');
-  const isAccountant = roles.includes('ROLE_ACCOUNTANT');
+  const isAccountant = roles.includes('ROLE_ACCOUNTANT') || roles.includes('ROLE_FINANCE');
   const canApproveAny = isAdmin || isHr || isAccountant;
 
   const [activeTab, setActiveTab] = useState<Tab>('approvals');
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('PENDING');
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [tasks, setTasks] = useState<ApprovalTask[]>([]);
   const [workflows, setWorkflows] = useState<WorkflowInstance[]>([]);
@@ -204,6 +210,7 @@ export function App() {
   const [ruleName, setRuleName] = useState<string>(PROCESS_SCHEMAS.LEAVE_REQUESTED.defaultRuleNameTr);
   const [ruleDesc, setRuleDesc] = useState<string>(PROCESS_SCHEMAS.LEAVE_REQUESTED.defaultRuleDescTr);
   const [ruleAssignedRole, setRuleAssignedRole] = useState<string>('ROLE_HR');
+  const [ruleApprovalChain, setRuleApprovalChain] = useState<'SINGLE' | 'FINANCE_THEN_ADMIN'>('SINGLE');
   const [conditions, setConditions] = useState<ConditionItem[]>(PROCESS_SCHEMAS.LEAVE_REQUESTED.defaultConditions);
 
   // Süreç Başlatma Formu State'leri
@@ -236,10 +243,70 @@ export function App() {
     const map: Record<string, string> = {
       ROLE_ADMIN: lang === 'tr' ? 'Müdür (Yönetici)' : 'Manager',
       ROLE_HR: lang === 'tr' ? 'İnsan Kaynakları (İK)' : 'Human Resources',
+      ROLE_FINANCE: lang === 'tr' ? 'Muhasebe' : 'Accounting',
       ROLE_ACCOUNTANT: lang === 'tr' ? 'Muhasebe' : 'Accounting',
       ROLE_USER: lang === 'tr' ? 'Çalışan' : 'Employee',
     };
     return map[role] || role;
+  };
+
+  const parseBackendUtcDate = (dateStr: string) => {
+    if (!dateStr) return Date.now();
+    // Backend LocalDateTime sonunda Z yoksa UTC olarak parse et
+    const normalized = dateStr.endsWith('Z') || dateStr.includes('+') ? dateStr : `${dateStr}Z`;
+    return new Date(normalized).getTime();
+  };
+
+  const getSlaBadgeInfo = (task: any) => {
+    if (task.status !== 'PENDING') return null;
+
+    let remainingText = '';
+    let diffMins = 0;
+
+    if (task.slaDeadline) {
+      const diffMs = parseBackendUtcDate(task.slaDeadline) - Date.now();
+      diffMins = Math.max(0, Math.ceil(diffMs / 60000));
+      remainingText =
+          diffMins > 0
+              ? lang === 'tr'
+                  ? `${diffMins} dk kaldı`
+                  : `${diffMins}m left`
+              : lang === 'tr'
+                  ? 'Süre dolmak üzere'
+                  : 'Expiring now';
+    }
+
+    if (task.escalated) {
+      return {
+        label:
+            lang === 'tr'
+                ? `SLA Aşıldı • Müdüre Eskale Edildi${remainingText ? ` (Yeni SLA: ${remainingText})` : ''}`
+                : `SLA Breached • Escalated to Manager${remainingText ? ` (New SLA: ${remainingText})` : ''}`,
+        className: 'bg-rose-500/15 text-rose-300 border border-rose-500/40',
+        isAlert: true,
+      };
+    }
+
+    if (task.slaBreached) {
+      return {
+        label: lang === 'tr' ? 'SLA Hedef Süresi Aşıldı' : 'SLA Deadline Breached',
+        className: 'bg-rose-500/15 text-rose-300 border border-rose-500/40',
+        isAlert: true,
+      };
+    }
+
+    if (task.slaDeadline) {
+      return {
+        label: `SLA: ${remainingText}`,
+        className:
+            diffMins <= 5
+                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
+                : 'bg-sky-500/10 text-sky-300 border border-sky-500/25',
+        isAlert: diffMins <= 5,
+      };
+    }
+
+    return null;
   };
 
   const handleRuleEventTypeChange = (newEventType: string) => {
@@ -249,6 +316,7 @@ export function App() {
       setRuleName(lang === 'tr' ? schema.defaultRuleNameTr : schema.defaultRuleNameEn);
       setRuleDesc(lang === 'tr' ? schema.defaultRuleDescTr : schema.defaultRuleDescEn);
       setRuleAssignedRole(schema.defaultAssignedRole);
+      setRuleApprovalChain('SINGLE');
       setConditions(schema.defaultConditions.map((c) => ({ ...c })));
     }
   };
@@ -288,8 +356,8 @@ export function App() {
     }
     if (eventType === 'PAYMENT_CREATED') {
       return lang === 'tr'
-          ? 'Yönlendirme Kuralı: 5.000 TL altındaki harcamalar Muhasebe ekranına; 5.000 TL ve üzerindeki yüksek tutarlı harcamalar ise Müdür ekranına düşer.'
-          : 'Routing Rule: Expenses < 5,000 TRY route to Accounting; expenses >= 5,000 TRY route to Manager.';
+          ? 'Yönlendirme Kuralı: 5.000 TL altı Muhasebe; 5.000 - 49.999 TL Müdür; 50.000 TL ve üzeri harcamalar ise 2 aşamalı zincirle önce Muhasebe, ardından Müdür onayına düşer.'
+          : 'Routing Rule: < 5,000 TRY routes to Accounting; 5,000-49,999 TRY to Manager; >= 50,000 TRY triggers a 2-step chain (Accounting -> Manager).';
     }
     if (eventType === 'ORDER_CANCELLED') return t.policyOrderNote;
     if (eventType === 'ACCESS_REQUESTED') return t.policySecurityNote;
@@ -378,7 +446,10 @@ export function App() {
   };
 
   useEffect(() => {
-    if (token) fetchAllData();
+    if (token) {
+      fetchAllData();
+      setActiveTab(canApproveAny ? 'approvals' : 'my-requests');
+    }
   }, [token]);
 
   const handleLogout = () => {
@@ -407,6 +478,21 @@ export function App() {
       fetchAllData();
     } catch (err: any) {
       showToast('error', err.response?.data?.message || (lang === 'tr' ? 'İşlem başarısız.' : 'Operation failed.'));
+    }
+  };
+
+  const handleSimulateSlaTimeout = async (taskCode: string) => {
+    try {
+      await apiClient.post(`/approvals/${taskCode}/simulate-sla`);
+      showToast(
+          'success',
+          lang === 'tr'
+              ? `SLA zaman aşımı simüle edildi (#${taskCode}): Görev otomatik olarak Müdür onayına eskale edildi.`
+              : `SLA timeout simulated (#${taskCode}): Task escalated to Manager.`
+      );
+      fetchAllData();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.message || (lang === 'tr' ? 'SLA simülasyonu başarısız.' : 'SLA simulation failed.'));
     }
   };
 
@@ -457,10 +543,18 @@ export function App() {
     e.preventDefault();
     try {
       const conditionsJson = JSON.stringify(conditions);
-      const actionConfigJson = JSON.stringify({
-        assignedRole: ruleAssignedRole,
-        taskTitle: ruleName,
-      });
+      const actionConfigJson = JSON.stringify(
+          ruleApprovalChain === 'FINANCE_THEN_ADMIN'
+              ? {
+                assignedRole: 'ROLE_ACCOUNTANT',
+                taskTitle: ruleName,
+                approvalChain: ['ROLE_ACCOUNTANT', 'ROLE_ADMIN'],
+              }
+              : {
+                assignedRole: ruleAssignedRole,
+                taskTitle: ruleName,
+              }
+      );
 
       await apiClient.post('/rules', {
         name: ruleName,
@@ -548,14 +642,15 @@ export function App() {
       showToast(
           'success',
           lang === 'tr'
-              ? 'Talebiniz alındı! Kural motoru talebi ilgili departman onayına yönlendirdi.'
-              : 'Request submitted! Rule engine routed it to the responsible department.'
+              ? 'Talebiniz alındı! Durumunu "Taleplerim" sekmesinden takip edebilirsiniz.'
+              : 'Request submitted! Track its status in the "My Requests" tab.'
       );
 
       setTimeout(() => {
         setPipelineStep(0);
         fetchAllData();
-        setActiveTab('approvals');
+        setTaskFilter('PENDING');
+        setActiveTab('my-requests');
       }, 1600);
     } catch (err: any) {
       setPipelineStep(0);
@@ -636,29 +731,52 @@ export function App() {
     );
   }
 
-  // Departman bazlı görev görünürlüğü:
-  // Müdür tüm görevleri görür; İK sadece ROLE_HR görevlerini veya kendi açtığı talepleri;
-  // Muhasebe sadece ROLE_ACCOUNTANT görevlerini veya kendi taleplerini; Çalışan kendi açtığı talepleri görür.
-  const departmentTasks = tasks.filter((task: any) => {
+  // 1. Kullanıcının kendi açtığı talepler ("Taleplerim" sekmesi için)
+  const myRequestsTasks = tasks.filter(
+      (task: any) => task.requestedBy && task.requestedBy.toLowerCase() === username.toLowerCase()
+  );
+
+  // 2. Departman onay kuyruğu (Sadece sorumluluk alanındaki görevler; kendi açtığı talepler hariç)
+  const queueTasks = tasks.filter((task: any) => {
+    const isMyOwnRequest = task.requestedBy && task.requestedBy.toLowerCase() === username.toLowerCase();
+    if (isMyOwnRequest) return false;
     if (isAdmin) return true;
-    const isMyOwnRequest = task.requestedBy?.toLowerCase() === username.toLowerCase();
-    if (isHr) return task.assignedRole === 'ROLE_HR' || isMyOwnRequest;
-    if (isAccountant) return task.assignedRole === 'ROLE_ACCOUNTANT' || isMyOwnRequest;
-    return isMyOwnRequest || !task.requestedBy;
+    if (isHr) return task.assignedRole === 'ROLE_HR';
+    if (isAccountant) return task.assignedRole === 'ROLE_ACCOUNTANT' || task.assignedRole === 'ROLE_FINANCE';
+    return false;
   });
 
-  const pendingTasks = departmentTasks.filter((item) => item.status === 'PENDING');
-  const approvedTasks = departmentTasks.filter((item) => item.status === 'APPROVED');
-  const rejectedTasks = departmentTasks.filter((item) => item.status === 'REJECTED');
+  // Aktif sekmeye göre baz liste (Onay Kuyruğu veya Taleplerim)
+  const baseTaskList = activeTab === 'my-requests' ? myRequestsTasks : queueTasks;
+
+  // Arama filtresi (Kişi adı, Görev kodu, Başlık veya Açıklama)
+  const searchedTasks = baseTaskList.filter((task: any) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+        task.taskCode?.toLowerCase().includes(q) ||
+        task.title?.toLowerCase().includes(q) ||
+        task.description?.toLowerCase().includes(q) ||
+        task.requestedBy?.toLowerCase().includes(q) ||
+        formatRole(task.assignedRole).toLowerCase().includes(q)
+    );
+  });
+
+  const pendingCount = searchedTasks.filter((item) => item.status === 'PENDING').length;
+  const approvedCount = searchedTasks.filter((item) => item.status === 'APPROVED').length;
+  const rejectedCount = searchedTasks.filter((item) => item.status === 'REJECTED').length;
 
   const visibleTasks =
       taskFilter === 'PENDING'
-          ? pendingTasks
+          ? searchedTasks.filter((item) => item.status === 'PENDING')
           : taskFilter === 'APPROVED'
-              ? approvedTasks
+              ? searchedTasks.filter((item) => item.status === 'APPROVED')
               : taskFilter === 'REJECTED'
-                  ? rejectedTasks
-                  : departmentTasks;
+                  ? searchedTasks.filter((item) => item.status === 'REJECTED')
+                  : searchedTasks;
+
+  const queuePendingBadge = queueTasks.filter((item) => item.status === 'PENDING').length;
+  const myPendingBadge = myRequestsTasks.filter((item) => item.status === 'PENDING').length;
 
   const currentRuleSchema = PROCESS_SCHEMAS[ruleEventType] || PROCESS_SCHEMAS.PAYMENT_CREATED;
 
@@ -729,8 +847,12 @@ export function App() {
         {/* Özet Kartlar */}
         <div className="max-w-6xl w-full mx-auto px-6 pt-6 grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-            <div className="text-xs text-slate-400 mb-1">{t.statPending}</div>
-            <div className="text-2xl font-bold text-amber-400">{pendingTasks.length}</div>
+            <div className="text-xs text-slate-400 mb-1">
+              {canApproveAny ? t.statPending : lang === 'tr' ? 'Bekleyen Taleplerim' : 'My Pending Requests'}
+            </div>
+            <div className="text-2xl font-bold text-amber-400">
+              {canApproveAny ? queuePendingBadge : myPendingBadge}
+            </div>
           </div>
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
             <div className="text-xs text-slate-400 mb-1">{t.statWorkflows}</div>
@@ -750,7 +872,17 @@ export function App() {
         <div className="max-w-6xl w-full mx-auto px-6 mt-6">
           <nav className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
             {[
-              { id: 'approvals', label: `${t.tabApprovals} (${pendingTasks.length})`, icon: Clock },
+              ...(canApproveAny
+                  ? [{ id: 'approvals', label: `${t.tabApprovals} (${queuePendingBadge})`, icon: Clock }]
+                  : []),
+              {
+                id: 'my-requests',
+                label:
+                    lang === 'tr'
+                        ? `Taleplerim (${myRequestsTasks.length})`
+                        : `My Requests (${myRequestsTasks.length})`,
+                icon: UserCheck,
+              },
               { id: 'simulator', label: lang === 'tr' ? 'Yeni Talep / Süreç Başlat' : t.tabSimulator, icon: Send },
               { id: 'rules', label: t.tabRules, icon: Sliders },
               { id: 'workflows', label: t.tabWorkflows, icon: GitBranch },
@@ -761,7 +893,10 @@ export function App() {
               return (
                   <button
                       key={tab.id}
-                      onClick={() => setActiveTab(tab.id as Tab)}
+                      onClick={() => {
+                        setActiveTab(tab.id as Tab);
+                        setSearchQuery('');
+                      }}
                       className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                           active
                               ? 'bg-indigo-600 text-white'
@@ -778,23 +913,32 @@ export function App() {
 
         {/* İçerik */}
         <main className="max-w-6xl w-full mx-auto px-6 py-6 flex-1">
-          {/* 1. ONAY KUYRUĞU (TEMİZ SEKMELİ YAPI + ROL BAZLI BUTONLAR) */}
-          {activeTab === 'approvals' && (
+          {/* 1 & 2. ONAY KUYRUĞU VE TALEPLERİM (SLA ROZETLİ KART GÖRÜNÜMÜ + KİŞİ ARAMA FİLTRESİ) */}
+          {(activeTab === 'approvals' || activeTab === 'my-requests') && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-base font-semibold text-white">
-                      {canApproveAny
+                      {activeTab === 'my-requests'
                           ? lang === 'tr'
-                              ? `${getPrimaryRoleLabel()} Onay ve İnceleme Kuyruğu`
-                              : `${getPrimaryRoleLabel()} Approval Queue`
+                              ? 'Açtığım Talepler ve Onay Durumları'
+                              : 'My Submitted Requests & Status'
                           : lang === 'tr'
-                              ? 'Taleplerim ve Onay Durumları'
-                              : 'My Requests & Approval Status'}
+                              ? `${getPrimaryRoleLabel()} Onay ve İnceleme Kuyruğu`
+                              : `${getPrimaryRoleLabel()} Approval Queue`}
                     </h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {activeTab === 'my-requests'
+                          ? lang === 'tr'
+                              ? 'Sizin tarafınızdan başlatılan tüm taleplerin canlı aşamalarını ve karar sonuçlarını buradan takip edebilirsiniz.'
+                              : 'Track live stages and decision outcomes of all requests submitted by you.'
+                          : lang === 'tr'
+                              ? 'Biriminizin onayını bekleyen veya sonuçlandırdığınız talepler listelenir.'
+                              : 'Requests awaiting your unit’s approval or already processed by your unit.'}
+                    </p>
                   </div>
 
-                  {/* 4 Ayrı Filtre Sekmesi */}
+                  {/* 4 Ayrı Durum Sekmesi */}
                   <div className="flex flex-wrap gap-1.5 bg-slate-900 p-1 rounded-lg border border-slate-800">
                     <button
                         onClick={() => setTaskFilter('PENDING')}
@@ -802,7 +946,7 @@ export function App() {
                             taskFilter === 'PENDING' ? 'bg-amber-600 text-white font-medium' : 'text-slate-400 hover:text-white'
                         }`}
                     >
-                      {lang === 'tr' ? 'Bekleyenler' : 'Pending'} ({pendingTasks.length})
+                      {lang === 'tr' ? 'Bekleyenler' : 'Pending'} ({pendingCount})
                     </button>
                     <button
                         onClick={() => setTaskFilter('APPROVED')}
@@ -810,7 +954,7 @@ export function App() {
                             taskFilter === 'APPROVED' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400 hover:text-white'
                         }`}
                     >
-                      {lang === 'tr' ? 'Onaylananlar' : 'Approved'} ({approvedTasks.length})
+                      {lang === 'tr' ? 'Onaylananlar' : 'Approved'} ({approvedCount})
                     </button>
                     <button
                         onClick={() => setTaskFilter('REJECTED')}
@@ -818,7 +962,7 @@ export function App() {
                             taskFilter === 'REJECTED' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400 hover:text-white'
                         }`}
                     >
-                      {lang === 'tr' ? 'Reddedilenler' : 'Rejected'} ({rejectedTasks.length})
+                      {lang === 'tr' ? 'Reddedilenler' : 'Rejected'} ({rejectedCount})
                     </button>
                     <button
                         onClick={() => setTaskFilter('ALL')}
@@ -826,28 +970,67 @@ export function App() {
                             taskFilter === 'ALL' ? 'bg-indigo-600 text-white font-medium' : 'text-slate-400 hover:text-white'
                         }`}
                     >
-                      {t.filterAll} ({departmentTasks.length})
+                      {t.filterAll} ({searchedTasks.length})
                     </button>
                   </div>
                 </div>
 
+                {/* Kişi / Talep Kodu / Başlık Arama Çubuğu */}
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={
+                        lang === 'tr'
+                            ? 'Kişi adı (örn. poyraz), talep kodu (#TSK-...) veya konu ile filtrele...'
+                            : 'Filter by requester name, task code (#TSK-...), or subject...'
+                      }
+                      className="w-full bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded-xl pl-10 pr-9 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition"
+                  />
+                  {searchQuery && (
+                      <button
+                          onClick={() => setSearchQuery('')}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                  )}
+                </div>
+
                 {visibleTasks.length === 0 ? (
                     <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center text-sm text-slate-400">
-                      {t.noApprovals}
+                      {searchQuery
+                          ? lang === 'tr'
+                              ? `"${searchQuery}" aramasına uygun kayıt bulunamadı.`
+                              : `No records matching "${searchQuery}".`
+                          : t.noApprovals}
                     </div>
                 ) : (
                     <div className="grid gap-4">
                       {visibleTasks.map((task: any) => {
                         const isOwnTask = task.requestedBy && task.requestedBy.toLowerCase() === username.toLowerCase();
+                        const hasFinanceMatch =
+                            isAccountant && (task.assignedRole === 'ROLE_ACCOUNTANT' || task.assignedRole === 'ROLE_FINANCE');
                         const canApproveThisTask =
+                            activeTab === 'approvals' &&
                             task.status === 'PENDING' &&
                             !isOwnTask &&
-                            (isAdmin || roles.includes(task.assignedRole));
+                            (isAdmin || roles.includes(task.assignedRole) || hasFinanceMatch);
+                        const canSimulateSla =
+                            activeTab === 'approvals' &&
+                            task.status === 'PENDING' &&
+                            task.assignedRole !== 'ROLE_ADMIN' &&
+                            !task.escalated;
+                        const slaBadge = getSlaBadgeInfo(task);
 
                         return (
                             <div
                                 key={task.id}
-                                className="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                                className={`bg-slate-900 border rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+                                    task.escalated ? 'border-rose-500/40' : 'border-slate-800'
+                                }`}
                             >
                               <div className="space-y-1.5">
                                 <div className="flex flex-wrap items-center gap-2.5">
@@ -865,6 +1048,25 @@ export function App() {
                                   >
                             {formatStatus(task.status)}
                           </span>
+                                  {slaBadge && (
+                                      <span
+                                          className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full font-medium ${slaBadge.className}`}
+                                      >
+                              {slaBadge.isAlert ? (
+                                  <AlertTriangle className="w-3 h-3" />
+                              ) : (
+                                  <Clock className="w-3 h-3" />
+                              )}
+                                        {slaBadge.label}
+                            </span>
+                                  )}
+                                  {task.totalSteps && task.totalSteps > 1 && (
+                                      <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-medium">
+                              {lang === 'tr'
+                                  ? `Zincir Adım ${task.stepNumber || 1}/${task.totalSteps}`
+                                  : `Chain Step ${task.stepNumber || 1}/${task.totalSteps}`}
+                            </span>
+                                  )}
                                   <span className="text-xs text-slate-400">
                             {t.responsibleUnit}:{' '}
                                     <strong className="text-slate-200">{formatRole(task.assignedRole)}</strong>
@@ -878,19 +1080,105 @@ export function App() {
                                 </div>
                                 <h3 className="text-sm font-semibold text-white">{task.title}</h3>
                                 <p className="text-xs text-slate-400">{task.description}</p>
+
+                                {/* Çok Aşamalı Sıralı Onay Zinciri (Stepper) */}
+                                {task.totalSteps &&
+                                    task.totalSteps > 1 &&
+                                    task.chainStepsJson &&
+                                    (() => {
+                                      try {
+                                        const steps = JSON.parse(task.chainStepsJson);
+                                        if (!Array.isArray(steps) || steps.length === 0) return null;
+                                        return (
+                                            <div className="pt-2.5 flex flex-wrap items-center gap-2">
+                                              {steps.map((st: any, idx: number) => {
+                                                const isStepApproved = st.status === 'APPROVED';
+                                                const isStepRejected = st.status === 'REJECTED';
+                                                const isStepActive = st.status === 'PENDING';
+                                                return (
+                                                    <React.Fragment key={st.step}>
+                                                      <div
+                                                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] border font-medium ${
+                                                              isStepApproved
+                                                                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                                                  : isStepRejected
+                                                                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                                                                      : isStepActive
+                                                                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                                                          : 'bg-slate-950 border-slate-800 text-slate-500'
+                                                          }`}
+                                                      >
+                                          <span>
+                                            {st.step}. {formatRole(st.role)}
+                                          </span>
+                                                        {st.escalated && (
+                                                            <span className="text-[10px] px-1 rounded bg-rose-500/25 text-rose-200">
+                                              {lang === 'tr' ? 'SLA Eskale' : 'Escalated'}
+                                            </span>
+                                                        )}
+                                                        {isStepApproved && (
+                                                            <span className="text-emerald-400">
+                                              ✔ {st.decidedBy ? `(${st.decidedBy})` : ''}
+                                            </span>
+                                                        )}
+                                                        {isStepRejected && <span className="text-rose-400">✖</span>}
+                                                        {isStepActive && (
+                                                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-200">
+                                              {lang === 'tr' ? 'Aktif' : 'Active'}
+                                            </span>
+                                                        )}
+                                                        {st.status === 'WAITING' && (
+                                                            <span className="text-[10px] text-slate-500">
+                                              ({lang === 'tr' ? 'Bekliyor' : 'Locked'})
+                                            </span>
+                                                        )}
+                                                      </div>
+                                                      {idx < steps.length - 1 && (
+                                                          <span className="text-slate-600 text-xs font-bold">➔</span>
+                                                      )}
+                                                    </React.Fragment>
+                                                );
+                                              })}
+                                            </div>
+                                        );
+                                      } catch {
+                                        return null;
+                                      }
+                                    })()}
+
                                 {task.decisionReason && (
-                                    <p className="text-xs text-slate-300 pt-1">
+                                    <div
+                                        className={`mt-2 p-2.5 rounded-lg text-xs border ${
+                                            task.status === 'APPROVED'
+                                                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+                                                : 'bg-rose-500/10 border-rose-500/25 text-rose-200'
+                                        }`}
+                                    >
                                       <strong>
                                         {t.decisionNote} ({task.decisionBy}):
                                       </strong>{' '}
                                       {task.decisionReason}
-                                    </p>
+                                    </div>
                                 )}
                               </div>
 
-                              {/* Onay / Red Butonları veya Maker-Checker Kilidi */}
+                              {/* Sağ Taraf Aksiyon / Durum Rozeti */}
                               {task.status === 'PENDING' && (
-                                  <div className="flex items-center gap-2.5 shrink-0">
+                                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    {canSimulateSla && (
+                                        <button
+                                            onClick={() => handleSimulateSlaTimeout(task.taskCode)}
+                                            title={
+                                              lang === 'tr'
+                                                  ? '30 dk beklemeden SLA zaman aşımını tetikle ve Müdüre eskale et'
+                                                  : 'Trigger SLA timeout immediately'
+                                            }
+                                            className="flex items-center gap-1.5 bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-medium px-3 py-2 rounded-lg transition cursor-pointer"
+                                        >
+                                          <FastForward className="w-3.5 h-3.5" />
+                                          {lang === 'tr' ? 'SLA Aşımını Simüle Et' : 'Simulate SLA Timeout'}
+                                        </button>
+                                    )}
                                     {canApproveThisTask ? (
                                         <>
                                           <button
@@ -908,20 +1196,13 @@ export function App() {
                                             {t.rejectBtn}
                                           </button>
                                         </>
-                                    ) : isOwnTask ? (
-                                        <span className="inline-flex items-center gap-1.5 text-[11px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-amber-300">
-                                <Lock className="w-3.5 h-3.5" />
-                                          {lang === 'tr'
-                                              ? 'Kendi talebiniz (Maker-Checker gereği onaylanamaz)'
-                                              : 'Your own request (Cannot self-approve)'}
-                              </span>
                                     ) : (
                                         <span className="inline-flex items-center gap-1.5 text-[11px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400">
-                                <Lock className="w-3.5 h-3.5" />
+                              <Lock className="w-3.5 h-3.5 text-amber-400" />
                                           {lang === 'tr'
                                               ? `${formatRole(task.assignedRole)} Onayı Bekleniyor`
                                               : `Awaiting ${formatRole(task.assignedRole)}`}
-                              </span>
+                            </span>
                                     )}
                                   </div>
                               )}
@@ -933,7 +1214,7 @@ export function App() {
               </div>
           )}
 
-          {/* 2. BAĞLAMA DUYARLI SÜREÇ BAŞLATICI */}
+          {/* 3. BAĞLAMA DUYARLI SÜREÇ BAŞLATICI */}
           {activeTab === 'simulator' && (
               <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
                 <div className="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
@@ -1238,7 +1519,7 @@ export function App() {
               </div>
           )}
 
-          {/* 3. KURAL MOTORU (SADECE MÜDÜR KURAL EKLEYEBİLİR) */}
+          {/* 4. KURAL MOTORU (SADECE MÜDÜR KURAL EKLEYEBİLİR) */}
           {activeTab === 'rules' && (
               <div className={`grid grid-cols-1 ${isAdmin ? 'lg:grid-cols-3' : ''} gap-6`}>
                 {isAdmin && (
@@ -1268,18 +1549,46 @@ export function App() {
 
                       <div>
                         <label className="block text-xs text-slate-400 mb-1">
-                          {lang === 'tr' ? 'Onaylayacak Sorumlu Birim' : 'Target Approval Unit'}
+                          {lang === 'tr' ? 'Onay Akışı Tipi' : 'Approval Flow Type'}
                         </label>
                         <select
-                            value={ruleAssignedRole}
-                            onChange={(e) => setRuleAssignedRole(e.target.value)}
+                            value={ruleApprovalChain}
+                            onChange={(e) => {
+                              const val = e.target.value as 'SINGLE' | 'FINANCE_THEN_ADMIN';
+                              setRuleApprovalChain(val);
+                              if (val === 'FINANCE_THEN_ADMIN') {
+                                setRuleAssignedRole('ROLE_ACCOUNTANT');
+                              }
+                            }}
                             className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white"
                         >
-                          <option value="ROLE_HR">{lang === 'tr' ? 'İnsan Kaynakları (İK)' : 'Human Resources (HR)'}</option>
-                          <option value="ROLE_ACCOUNTANT">{lang === 'tr' ? 'Muhasebe' : 'Accounting'}</option>
-                          <option value="ROLE_ADMIN">{lang === 'tr' ? 'Müdür (Yönetici)' : 'Manager (Admin)'}</option>
+                          <option value="SINGLE">
+                            {lang === 'tr' ? 'Tek Aşamalı Onay' : 'Single-Step Approval'}
+                          </option>
+                          <option value="FINANCE_THEN_ADMIN">
+                            {lang === 'tr'
+                                ? 'Çok Aşamalı Zincir (1. Muhasebe ➔ 2. Müdür)'
+                                : 'Multi-Step Chain (1. Accounting ➔ 2. Manager)'}
+                          </option>
                         </select>
                       </div>
+
+                      {ruleApprovalChain === 'SINGLE' && (
+                          <div>
+                            <label className="block text-xs text-slate-400 mb-1">
+                              {lang === 'tr' ? 'Onaylayacak Sorumlu Birim' : 'Target Approval Unit'}
+                            </label>
+                            <select
+                                value={ruleAssignedRole}
+                                onChange={(e) => setRuleAssignedRole(e.target.value)}
+                                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white"
+                            >
+                              <option value="ROLE_HR">{lang === 'tr' ? 'İnsan Kaynakları (İK)' : 'Human Resources (HR)'}</option>
+                              <option value="ROLE_ACCOUNTANT">{lang === 'tr' ? 'Muhasebe' : 'Accounting'}</option>
+                              <option value="ROLE_ADMIN">{lang === 'tr' ? 'Müdür (Yönetici)' : 'Manager (Admin)'}</option>
+                            </select>
+                          </div>
+                      )}
 
                       <div>
                         <label className="block text-xs text-slate-400 mb-1">{t.ruleNameLabel}</label>
@@ -1404,8 +1713,8 @@ export function App() {
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-semibold text-sm text-white">{r.name}</span>
                               <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
-                          {formatEventType(r.eventType)}
-                        </span>
+                        {formatEventType(r.eventType)}
+                      </span>
                             </div>
                             <p className="text-xs text-slate-400">{r.description}</p>
                             <div className="bg-slate-950 rounded-lg px-3 py-2 text-xs text-emerald-300">
@@ -1417,7 +1726,7 @@ export function App() {
               </div>
           )}
 
-          {/* 4. SÜREÇ TAKİBİ + ZAMAN ÇİZELGESİ */}
+          {/* 5. SÜREÇ TAKİBİ + ZAMAN ÇİZELGESİ */}
           {activeTab === 'workflows' && (
               <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
                 <table className="w-full text-left text-xs">
@@ -1469,7 +1778,7 @@ export function App() {
               </div>
           )}
 
-          {/* 5. DENETİM GEÇMİŞİ */}
+          {/* 6. DENETİM GEÇMİŞİ */}
           {activeTab === 'audit' && (
               <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
                 <table className="w-full text-left text-xs">
